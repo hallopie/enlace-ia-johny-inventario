@@ -190,8 +190,8 @@
 <script>
 // ===== Configuración =====
 const API_URL = 'https://hook.us2.make.com/ako76n73grhit8jt4mtxpr1jini4dl8u';
-// SHA-256 de la contraseña (candado visual, no es seguridad real)
-const PW_HASH = 'e23512505816208eed730f396c3c1d68b986b66b0decdbb70ca1a31750d62bf7';
+// La contraseña se revisa en Make: sin la contraseña correcta el servidor no entrega datos.
+let PW = '';
 const SUCS = ['Perfect Vision Arcos','Perfect Vision 2','Perfect Vision 3','Perfect Vision 4'];
 const COLOR = {'Perfect Vision Arcos':'var(--s1)','Perfect Vision 2':'var(--s2)','Perfect Vision 3':'var(--s3)','Perfect Vision 4':'var(--s4)'};
 const TZ = 'America/Mexico_City';
@@ -238,10 +238,11 @@ function bindTips(root){
 // ===== Datos =====
 let RAW = null;
 
-async function cargar(){
+async function cargar(ya){
   $('estado').hidden = false; $('estado').textContent = 'Cargando datos…'; $('contenido').hidden = true;
   try {
-    RAW = DEMO ? demoData() : await (await fetch(API_URL, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})).json();
+    RAW = DEMO ? demoData() : (ya && typeof ya === 'object' && !(ya instanceof Event) ? ya : await pedirDatos(PW));
+    if (!RAW) { salir(); return; }
     ['pedidos','inventario','jornadas','empleados','gastos'].forEach(k => { if (!Array.isArray(RAW[k])) RAW[k] = []; });
     llenarMeses();
     $('estado').hidden = true; $('contenido').hidden = false;
@@ -595,11 +596,29 @@ function demoData(){
 }
 
 // ===== Arranque =====
+// Devuelve los datos, o null si el servidor no aceptó la contraseña.
+async function pedirDatos(pw){
+  const r = await fetch(API_URL, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pw})});
+  const t = await r.text();
+  try { const d = JSON.parse(t); return (d && typeof d === 'object') ? d : null; } catch(e) { return null; }
+}
+function salir(){
+  PW = ''; try { sessionStorage.removeItem('pw'); } catch(e) {}
+  location.reload();
+}
+let entrando = false;
 async function entrar(){
-  const ok = DEMO || (await sha256($('pw').value)) === PW_HASH;
-  if (!ok) { $('pw-e').textContent = 'Contraseña incorrecta.'; return; }
-  try { sessionStorage.ok = '1'; } catch(e) {}
-  $('lock').remove(); cargar();
+  if (entrando) return;
+  if (DEMO) { $('lock').remove(); cargar(); return; }
+  const pw = $('pw').value;
+  if (!pw) { $('pw-e').textContent = 'Escribe la contraseña.'; return; }
+  entrando = true; $('pw-e').textContent = 'Revisando…';
+  let d = null;
+  try { d = await pedirDatos(pw); } catch(e) { entrando = false; $('pw-e').textContent = 'No hay conexión. Intenta de nuevo.'; return; }
+  entrando = false;
+  if (!d) { $('pw-e').textContent = 'Contraseña incorrecta.'; return; }
+  PW = pw; try { sessionStorage.pw = pw; } catch(e) {}
+  $('lock').remove(); cargar(d);
 }
 $('entrar').onclick = entrar;
 $('pw').onkeydown = e => { if (e.key === 'Enter') entrar(); };
@@ -607,7 +626,8 @@ $('f-suc').onchange = pintar;
 $('f-mes').onchange = pintar;
 $('recargar').onclick = cargar;
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => RAW && pintar(), 200); });
-try { if (sessionStorage.ok === '1' || DEMO) { $('lock').remove(); cargar(); } } catch(e) { if (DEMO) { $('lock').remove(); cargar(); } }
+try { sessionStorage.removeItem('ok'); if (sessionStorage.pw) PW = sessionStorage.pw; } catch(e) {}
+if (DEMO || PW) { $('lock').remove(); cargar(); }
 </script>
 </body>
 </html>
